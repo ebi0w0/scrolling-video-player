@@ -12,7 +12,7 @@
 
 ## 📸 Screenshots
 
-![image]([image_url](https://github.com/ebi0w0/scrolling-video-player/blob/3624137585830b88e1d4b06c71bd41091ec0077e/Screenshot2.jpg))
+![image](https://github.com/ebi0w0/scrolling-video-player/blob/3624137585830b88e1d4b06c71bd41091ec0077e/Screenshot2.jpg)
 
 ## 🛠️ Built With
 
