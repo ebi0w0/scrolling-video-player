@@ -1,0 +1,6 @@
+{
+  "name": "Frame",
+  "description": "Lightweight offline vertical video gallery and player for local MediaStore videos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

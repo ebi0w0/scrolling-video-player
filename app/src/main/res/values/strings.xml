@@ -1,0 +1,90 @@
+<resources>
+    <string name="app_name">Frame</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Permissions -->
+    <string name="permission_title">Local video access</string>
+    <string name="permission_body">Grant access to video files on internal storage and SD cards to browse and play them offline.</string>
+    <string name="permission_grant">Allow access</string>
+    <string name="permission_open_settings">Open settings</string>
+    <string name="permission_denied_note">Access is denied. Enable video permissions in system settings to load your library.</string>
+
+    <!-- Empty & status states -->
+    <string name="empty_home_title">No videos found</string>
+    <string name="empty_home_body">Add videos to your device or refresh the library in Settings.</string>
+    <string name="empty_all_videos_disabled_title">All Videos feed is off</string>
+    <string name="empty_all_videos_disabled_body">Enable it in Settings or pick a folder from Library.</string>
+    <string name="empty_library_title">No video folders</string>
+    <string name="empty_library_body">Videos on internal storage and SD cards will appear here grouped by folder.</string>
+    <string name="empty_favorites_title">No favorites yet</string>
+    <string name="empty_favorites_body">Double-tap any video while watching to save it here.</string>
+    <string name="video_unavailable">Video unavailable</string>
+    <string name="video_load_error">Cannot play this file</string>
+
+    <!-- Player & controls -->
+    <string name="cd_mute">Mute video</string>
+    <string name="cd_unmute">Unmute video</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_favorite_on">Remove from favorites</string>
+    <string name="cd_favorite_off">Add to favorites</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_video_thumbnail">Video thumbnail</string>
+    <string name="cd_folder">Video folder</string>
+    <string name="cd_storage">Storage volume</string>
+    <string name="cd_refresh">Refresh library</string>
+
+    <!-- Library -->
+    <string name="library_title">Library</string>
+    <string name="library_internal_storage">Internal storage</string>
+    <string name="library_sd_card">SD card</string>
+    <string name="library_folder_count_one">%1$d video</string>
+    <string name="library_folder_count_other">%1$d videos</string>
+    <string name="library_load_more">Load more</string>
+
+    <!-- Favorites -->
+    <string name="favorites_title">Favorites</string>
+    <string name="favorites_watch_all">Play</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_playback">Playback</string>
+    <string name="settings_section_library">Library</string>
+    <string name="settings_section_storage">Cache &amp; storage</string>
+    <string name="settings_startup_tab">Startup tab</string>
+    <string name="settings_all_videos">All Videos feed</string>
+    <string name="settings_all_videos_desc">Continuous feed on Home</string>
+    <string name="settings_autoplay">Autoplay</string>
+    <string name="settings_autoplay_desc">Play visible video automatically</string>
+    <string name="settings_remember_mute">Remember mute state</string>
+    <string name="settings_remember_mute_desc">Keep mute choice between sessions</string>
+    <string name="settings_scaling_mode">Video scaling</string>
+    <string name="settings_scaling_fit">Fit</string>
+    <string name="settings_scaling_fill">Fill</string>
+    <string name="settings_sort_order">Sort order</string>
+    <string name="settings_sort_newest">Newest first</string>
+    <string name="settings_sort_oldest">Oldest first</string>
+    <string name="settings_sort_name">Name</string>
+    <string name="settings_sort_size">Size</string>
+    <string name="settings_refresh_library">Refresh library</string>
+    <string name="settings_refresh_library_desc">Rescan MediaStore for changes</string>
+    <string name="settings_refreshing">Indexing…</string>
+    <string name="settings_full_reindex">Full reindex</string>
+    <string name="settings_full_reindex_desc">Rebuild cached metadata from scratch</string>
+    <string name="settings_indexed_videos">Indexed videos</string>
+    <string name="settings_favorites_count">Favorites</string>
+    <string name="settings_db_size">Database cache</string>
+    <string name="settings_thumb_cache">Thumbnail cache</string>
+    <string name="settings_last_sync">Last indexed</string>
+    <string name="settings_never">Never</string>
+    <string name="settings_clear_thumbs">Clear thumbnail cache</string>
+    <string name="settings_refresh_complete">Library updated</string>
+    <string name="settings_thumbs_cleared">Thumbnail cache cleared</string>
+    <string name="settings_permission_partial">Selected videos only</string>
+    <string name="settings_permission_grant_more">Manage access</string>
+</resources>
