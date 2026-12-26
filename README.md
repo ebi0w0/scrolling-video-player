@@ -14,7 +14,7 @@
 
 ![image](https://github.com/ebi0w0/scrolling-video-player/blob/3624137585830b88e1d4b06c71bd41091ec0077e/Screenshot2.jpg)
 
-1[image](https://github.com/ebi0w0/scrolling-video-player/blob/9cc99604e2f53fb2f914c05e1399b22d9cf1af87/Screenshot1.jpg)
+![image](https://github.com/ebi0w0/scrolling-video-player/blob/9cc99604e2f53fb2f914c05e1399b22d9cf1af87/Screenshot1.jpg)
 
 ## 🛠️ Built With
 
