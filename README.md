@@ -32,6 +32,8 @@
 
 - a phone
 - an android phone
+- an android
+- whatever android
 
 ## 🚀 Development
 
