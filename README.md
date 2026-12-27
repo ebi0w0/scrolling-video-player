@@ -42,7 +42,7 @@ Want to build the project yourself?
 1. Clone this repository:
 
    ```bash
-   git clone https://github.com/USERNAME/REPOSITORY.git
+   git clone https://github.com/ebi0w0/scrolling-video-player.git
    ```
 
 2. Open the project in Android Studio.
