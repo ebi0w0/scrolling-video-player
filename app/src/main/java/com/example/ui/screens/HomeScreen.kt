@@ -77,6 +77,7 @@ fun HomeScreen(
             }
             else -> {
                 VerticalVideoFeed(
+                    feedKey = "home",
                     videos = state.videos,
                     favoriteUris = favoriteUris,
                     playerManager = playerManager,
@@ -87,7 +88,9 @@ fun HomeScreen(
                     isLooping = !state.hasMore,
                     isVisible = isVisible,
                     applyBottomNavInset = false,
+                    initialIndex = state.lastPlayedIndex,
                     showBackButton = false,
+                    onPageSettled = viewModel::updateLastPlayed,
                     onToggleMute = onToggleMute,
                     onToggleFavorite = onToggleFavorite,
                     onLoadMore = viewModel::loadMore,

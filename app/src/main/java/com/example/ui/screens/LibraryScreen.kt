@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -174,7 +175,9 @@ fun LibraryScreen(
                     body = stringResource(R.string.empty_library_body),
                 )
             } else {
+                val folderListState = rememberLazyListState()
                 LazyColumn(
+                    state = folderListState,
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("library_folder_list"),

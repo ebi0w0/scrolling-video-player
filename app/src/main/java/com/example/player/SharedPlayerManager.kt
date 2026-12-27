@@ -14,9 +14,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+data class FeedPlaybackSnapshot(
+    val uri: String,
+    val positionMs: Long,
+    val shouldPlay: Boolean,
+)
+
 data class ActivePlaybackState(
+    val activeFeedKey: String? = null,
     val activeUri: String? = null,
     val isPlaying: Boolean = false,
+    val playWhenReady: Boolean = false,
     val isBuffering: Boolean = false,
     val hasRenderedFirstFrame: Boolean = false,
     val errorUri: String? = null,
@@ -26,12 +34,26 @@ data class ActivePlaybackState(
 /**
  * Manages a single reusable ExoPlayer instance across the entire application to keep
  * memory consumption minimal and avoid hardware decoder exhaustion on low-end devices.
+ *
+ * Also tracks per-feed playback snapshots (URI, exact position, play/pause intent) so
+ * switching between tabs restores the exact video and playback position seamlessly.
  */
 @UnstableApi
 class SharedPlayerManager(private val context: Context) {
     private var exoPlayer: ExoPlayer? = null
+    private var activeFeedKey: String? = null
     private var currentUri: String? = null
     private var desiredPlayWhenReady: Boolean = false
+    private var pendingSeekPositionMs: Long? = null
+
+    // Per-feed saved snapshot (home, library:<folderId>, favorites)
+    private val feedSnapshots = HashMap<String, FeedPlaybackSnapshot>()
+
+    // Per-video-URI position memory inside each feed (bounded LRU to stay tiny)
+    private val perVideoPositions = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
+            size > MAX_SAVED_POSITIONS
+    }
 
     private val _state = MutableStateFlow(ActivePlaybackState())
     val state: StateFlow<ActivePlaybackState> = _state.asStateFlow()
@@ -43,23 +65,45 @@ class SharedPlayerManager(private val context: Context) {
             _state.value = _state.value.copy(isPlaying = isPlaying)
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _state.value = _state.value.copy(playWhenReady = playWhenReady)
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
+            val player = exoPlayer
+            if (playbackState == Player.STATE_READY && player != null) {
+                val seekTarget = pendingSeekPositionMs
+                if (seekTarget != null && seekTarget > 0L && player.currentMediaItem?.mediaId == currentUri) {
+                    val safeSeek = if (player.duration != C.TIME_UNSET && player.duration > 0L) {
+                        seekTarget.coerceIn(0L, (player.duration - 150L).coerceAtLeast(0L))
+                    } else {
+                        seekTarget
+                    }
+                    player.seekTo(safeSeek)
+                    pendingSeekPositionMs = null
+                }
+            }
             _state.value = _state.value.copy(
                 isBuffering = playbackState == Player.STATE_BUFFERING,
             )
         }
 
         override fun onRenderedFirstFrame() {
-            _state.value = _state.value.copy(
-                hasRenderedFirstFrame = true,
-                errorUri = null,
-            )
+            val renderedMediaId = exoPlayer?.currentMediaItem?.mediaId
+            // Strictly ignore stale frames belonging to a previous video during rapid scrolling
+            if (currentUri != null && renderedMediaId == currentUri) {
+                _state.value = _state.value.copy(
+                    hasRenderedFirstFrame = true,
+                    errorUri = null,
+                )
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
             val failedUri = currentUri
             _state.value = _state.value.copy(
                 isPlaying = false,
+                playWhenReady = false,
                 isBuffering = false,
                 errorUri = failedUri,
             )
@@ -102,64 +146,136 @@ class SharedPlayerManager(private val context: Context) {
         return player
     }
 
-    fun loadAndMaybePlay(uri: String, autoplay: Boolean) {
+    fun getSavedFeedSnapshot(feedKey: String): FeedPlaybackSnapshot? = feedSnapshots[feedKey]
+
+    fun getCurrentPositionMs(): Long = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+
+    fun isFeedActive(feedKey: String): Boolean = activeFeedKey == feedKey
+
+    /**
+     * Loads [uri] for [feedKey], saving the previous video's exact position first.
+     * If returning to the same video within [feedKey], restores its exact saved position
+     * and play/pause intent (if [restoreFeedIntent] is true).
+     */
+    fun loadForFeed(
+        feedKey: String,
+        uri: String,
+        autoplay: Boolean,
+        restoreFeedIntent: Boolean = false,
+    ) {
         val player = getOrCreatePlayer()
-        if (currentUri == uri && _state.value.errorUri == null) {
-            if (autoplay && !player.isPlaying) {
-                player.playWhenReady = true
+
+        // Same feed & same video already prepared and error-free -> just apply play/pause state
+        if (activeFeedKey == feedKey && currentUri == uri && _state.value.errorUri == null) {
+            val saved = feedSnapshots[feedKey]
+            val targetPlay = if (restoreFeedIntent && saved?.uri == uri) {
+                saved.shouldPlay
+            } else {
+                desiredPlayWhenReady
             }
+            desiredPlayWhenReady = targetPlay
+            player.playWhenReady = targetPlay
+            _state.value = _state.value.copy(playWhenReady = targetPlay)
             return
         }
 
+        // Save outgoing video's exact position before switching media items
+        saveCurrentSnapshot()
+
+        val feedSnapshot = feedSnapshots[feedKey]
+        val positionKey = positionKey(feedKey, uri)
+        val savedPosition = when {
+            restoreFeedIntent && feedSnapshot?.uri == uri -> feedSnapshot.positionMs
+            else -> perVideoPositions[positionKey] ?: 0L
+        }
+        val targetPlay = if (restoreFeedIntent && feedSnapshot?.uri == uri) {
+            feedSnapshot.shouldPlay
+        } else {
+            autoplay
+        }
+
+        activeFeedKey = feedKey
         currentUri = uri
-        desiredPlayWhenReady = autoplay
+        desiredPlayWhenReady = targetPlay
+        pendingSeekPositionMs = if (savedPosition > 0L) savedPosition else null
+
         _state.value = _state.value.copy(
+            activeFeedKey = feedKey,
             activeUri = uri,
             hasRenderedFirstFrame = false,
             errorUri = null,
             isBuffering = true,
             isPlaying = false,
+            playWhenReady = targetPlay,
         )
+
+        val mediaItem = MediaItem.Builder()
+            .setMediaId(uri)
+            .setUri(Uri.parse(uri))
+            .build()
 
         runCatching {
             player.stop()
             player.clearMediaItems()
-            player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
+            player.setMediaItem(mediaItem, savedPosition.coerceAtLeast(0L))
             player.repeatMode = Player.REPEAT_MODE_ONE
-            player.playWhenReady = autoplay
+            player.playWhenReady = targetPlay
             player.prepare()
         }.onFailure {
+            pendingSeekPositionMs = null
             _state.value = _state.value.copy(
                 errorUri = uri,
                 isBuffering = false,
                 isPlaying = false,
+                playWhenReady = false,
             )
             onFileError?.invoke(uri)
         }
     }
 
-    fun togglePlayPause() {
-        val player = exoPlayer ?: return
-        if (_state.value.errorUri != null) return
-        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
-            desiredPlayWhenReady = false
-            player.playWhenReady = false
-        } else {
-            desiredPlayWhenReady = true
+    /**
+     * Toggles play/pause synchronously using the authoritative [desiredPlayWhenReady]
+     * state and returns the new intended playing state.
+     */
+    fun togglePlayPause(): Boolean {
+        val player = exoPlayer ?: return false
+        if (_state.value.errorUri != null) return false
+
+        val nextPlay = !desiredPlayWhenReady
+        desiredPlayWhenReady = nextPlay
+        if (nextPlay) {
             if (player.playbackState == Player.STATE_ENDED) {
                 player.seekTo(0L)
             }
             player.playWhenReady = true
+            player.play()
+        } else {
+            player.playWhenReady = false
+            player.pause()
+        }
+        saveCurrentSnapshot()
+        _state.value = _state.value.copy(playWhenReady = nextPlay)
+        return nextPlay
+    }
+
+    fun pauseIfActiveFeed(feedKey: String) {
+        if (activeFeedKey == feedKey) {
+            saveCurrentSnapshot()
+            exoPlayer?.playWhenReady = false
+            exoPlayer?.pause()
         }
     }
 
-    fun pause() {
+    fun pauseForLifecycle() {
+        saveCurrentSnapshot()
         exoPlayer?.playWhenReady = false
+        exoPlayer?.pause()
     }
 
-    fun resumeIfDesired() {
-        if (desiredPlayWhenReady && _state.value.errorUri == null) {
+    fun resumeIfDesiredForFeed(feedKey: String) {
+        if (activeFeedKey == feedKey && desiredPlayWhenReady && _state.value.errorUri == null) {
             exoPlayer?.playWhenReady = true
+            exoPlayer?.play()
         }
     }
 
@@ -168,29 +284,48 @@ class SharedPlayerManager(private val context: Context) {
         exoPlayer?.volume = if (muted) 0f else 1f
     }
 
-    fun stopAndDetach() {
-        currentUri = null
-        desiredPlayWhenReady = false
-        exoPlayer?.apply {
-            playWhenReady = false
-            stop()
-            clearMediaItems()
-        }
-        _state.value = _state.value.copy(
-            activeUri = null,
-            isPlaying = false,
-            isBuffering = false,
-            hasRenderedFirstFrame = false,
-            errorUri = null,
-        )
+    /**
+     * Clears the current playback state when scrolling begins so a previous video's
+     * frame cannot flash onto the incoming page. Saves the outgoing video's position first.
+     */
+    fun onScrollStarted(feedKey: String) {
+        if (activeFeedKey != feedKey) return
+        saveCurrentSnapshot()
+        exoPlayer?.pause()
     }
 
     fun release() {
+        saveCurrentSnapshot()
         exoPlayer?.removeListener(listener)
         exoPlayer?.release()
         exoPlayer = null
+        activeFeedKey = null
         currentUri = null
         desiredPlayWhenReady = false
+        pendingSeekPositionMs = null
         _state.value = ActivePlaybackState(isMuted = _state.value.isMuted)
+    }
+
+    private fun saveCurrentSnapshot() {
+        val feed = activeFeedKey ?: return
+        val uri = currentUri ?: return
+        val player = exoPlayer ?: return
+        val pos = if (player.currentMediaItem?.mediaId == uri) {
+            player.currentPosition.coerceAtLeast(0L)
+        } else {
+            perVideoPositions[positionKey(feed, uri)] ?: 0L
+        }
+        perVideoPositions[positionKey(feed, uri)] = pos
+        feedSnapshots[feed] = FeedPlaybackSnapshot(
+            uri = uri,
+            positionMs = pos,
+            shouldPlay = desiredPlayWhenReady,
+        )
+    }
+
+    private fun positionKey(feedKey: String, uri: String): String = "$feedKey::$uri"
+
+    companion object {
+        private const val MAX_SAVED_POSITIONS = 200
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -54,6 +55,7 @@ fun FrameRoot(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val saveableStateHolder = rememberSaveableStateHolder()
 
     val initialized by mainViewModel.hasInitializedStartupTab.collectAsStateWithLifecycle()
     val currentTab by mainViewModel.currentTab.collectAsStateWithLifecycle()
@@ -88,14 +90,18 @@ fun FrameRoot(
 
     val hasAccess = StoragePermissions.hasAnyAccess(accessState)
     val folderPlayerIndex = folderContents.playingStartIndex
-    val isOverlayPlayerActive =
-        (currentTab == AppTab.LIBRARY && folderPlayerIndex != null && folderContents.videos.isNotEmpty()) ||
-            (currentTab == AppTab.FAVORITES && favoritesPlayerIndex != null && favoriteVideos.isNotEmpty())
+    val openFolderId = folderContents.folder?.folderId
+    val isLibraryPlayerActive =
+        currentTab == AppTab.LIBRARY && folderPlayerIndex != null && folderContents.videos.isNotEmpty()
+    val favStartIndex = favoritesPlayerIndex
+    val isFavoritesPlayerActive =
+        currentTab == AppTab.FAVORITES && favStartIndex != null && favoriteVideos.isNotEmpty()
+    val isOverlayPlayerActive = isLibraryPlayerActive || isFavoritesPlayerActive
 
-    // Pause player immediately when leaving a video feed tab
+    // Pause only non-active feeds when switching to non-video tabs
     LaunchedEffect(currentTab, isOverlayPlayerActive) {
         if (currentTab != AppTab.HOME && !isOverlayPlayerActive) {
-            container.playerManager.pause()
+            container.playerManager.pauseForLifecycle()
         }
     }
 
@@ -124,85 +130,88 @@ fun FrameRoot(
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
+                // SaveableStateHolder retains every tab's scroll positions, pager state, and UI state
                 Crossfade(
                     targetState = currentTab,
-                    animationSpec = tween(durationMillis = 160),
+                    animationSpec = tween(durationMillis = 120),
                     label = "tab_crossfade",
                 ) { tab ->
-                    when (tab) {
-                        AppTab.HOME -> {
-                            if (!hasAccess) {
-                                PermissionPrompt(
-                                    permanentlyDenied = askedOnce,
-                                    onRequestPermission = {
-                                        permissionLauncher.launch(StoragePermissions.requiredPermissions())
-                                    },
-                                    onOpenSettings = openAppSettings,
-                                )
-                            } else {
-                                HomeScreen(
-                                    viewModel = homeViewModel,
+                    saveableStateHolder.SaveableStateProvider(key = tab.name) {
+                        when (tab) {
+                            AppTab.HOME -> {
+                                if (!hasAccess) {
+                                    PermissionPrompt(
+                                        permanentlyDenied = askedOnce,
+                                        onRequestPermission = {
+                                            permissionLauncher.launch(StoragePermissions.requiredPermissions())
+                                        },
+                                        onOpenSettings = openAppSettings,
+                                    )
+                                } else {
+                                    HomeScreen(
+                                        viewModel = homeViewModel,
+                                        settings = settings,
+                                        syncVersion = syncVersion,
+                                        favoriteUris = favoriteUris,
+                                        playerManager = container.playerManager,
+                                        thumbnailLoader = container.thumbnailLoader,
+                                        isMuted = sessionMuted,
+                                        isVisible = currentTab == AppTab.HOME && !isOverlayPlayerActive,
+                                        onToggleMute = mainViewModel::toggleMute,
+                                        onToggleFavorite = mainViewModel::toggleFavorite,
+                                        onFileUnavailable = mainViewModel::markVideoUnavailable,
+                                    )
+                                }
+                            }
+
+                            AppTab.LIBRARY -> {
+                                if (!hasAccess) {
+                                    PermissionPrompt(
+                                        permanentlyDenied = askedOnce,
+                                        onRequestPermission = {
+                                            permissionLauncher.launch(StoragePermissions.requiredPermissions())
+                                        },
+                                        onOpenSettings = openAppSettings,
+                                    )
+                                } else {
+                                    LibraryScreen(
+                                        viewModel = libraryViewModel,
+                                        thumbnailLoader = container.thumbnailLoader,
+                                        sortOrder = settings.sortOrder,
+                                        isSyncing = isSyncing,
+                                        onRefresh = mainViewModel::triggerIncrementalSync,
+                                    )
+                                }
+                            }
+
+                            AppTab.FAVORITES -> {
+                                if (!hasAccess) {
+                                    PermissionPrompt(
+                                        permanentlyDenied = askedOnce,
+                                        onRequestPermission = {
+                                            permissionLauncher.launch(StoragePermissions.requiredPermissions())
+                                        },
+                                        onOpenSettings = openAppSettings,
+                                    )
+                                } else {
+                                    FavoritesScreen(
+                                        viewModel = favoritesViewModel,
+                                        thumbnailLoader = container.thumbnailLoader,
+                                    )
+                                }
+                            }
+
+                            AppTab.SETTINGS -> {
+                                SettingsScreen(
+                                    viewModel = settingsViewModel,
                                     settings = settings,
-                                    syncVersion = syncVersion,
-                                    favoriteUris = favoriteUris,
-                                    playerManager = container.playerManager,
-                                    thumbnailLoader = container.thumbnailLoader,
-                                    isMuted = sessionMuted,
-                                    isVisible = currentTab == AppTab.HOME && !isOverlayPlayerActive,
-                                    onToggleMute = mainViewModel::toggleMute,
-                                    onToggleFavorite = mainViewModel::toggleFavorite,
-                                    onFileUnavailable = mainViewModel::markVideoUnavailable,
-                                )
-                            }
-                        }
-
-                        AppTab.LIBRARY -> {
-                            if (!hasAccess) {
-                                PermissionPrompt(
-                                    permanentlyDenied = askedOnce,
-                                    onRequestPermission = {
+                                    accessState = accessState,
+                                    onRequestMoreMedia = {
                                         permissionLauncher.launch(StoragePermissions.requiredPermissions())
                                     },
-                                    onOpenSettings = openAppSettings,
-                                )
-                            } else {
-                                LibraryScreen(
-                                    viewModel = libraryViewModel,
-                                    thumbnailLoader = container.thumbnailLoader,
-                                    sortOrder = settings.sortOrder,
-                                    isSyncing = isSyncing,
-                                    onRefresh = mainViewModel::triggerIncrementalSync,
+                                    onLibraryUpdated = mainViewModel::notifyLibraryChanged,
                                 )
                             }
-                        }
-
-                        AppTab.FAVORITES -> {
-                            if (!hasAccess) {
-                                PermissionPrompt(
-                                    permanentlyDenied = askedOnce,
-                                    onRequestPermission = {
-                                        permissionLauncher.launch(StoragePermissions.requiredPermissions())
-                                    },
-                                    onOpenSettings = openAppSettings,
-                                )
-                            } else {
-                                FavoritesScreen(
-                                    viewModel = favoritesViewModel,
-                                    thumbnailLoader = container.thumbnailLoader,
-                                )
-                            }
-                        }
-
-                        AppTab.SETTINGS -> {
-                            SettingsScreen(
-                                viewModel = settingsViewModel,
-                                settings = settings,
-                                accessState = accessState,
-                                onRequestMoreMedia = {
-                                    permissionLauncher.launch(StoragePermissions.requiredPermissions())
-                                },
-                                onLibraryUpdated = mainViewModel::notifyLibraryChanged,
-                            )
                         }
                     }
                 }
@@ -221,11 +230,12 @@ fun FrameRoot(
         }
 
         // Full-screen isolated vertical player for a selected Library folder
-        if (currentTab == AppTab.LIBRARY && folderPlayerIndex != null && folderContents.videos.isNotEmpty()) {
+        if (isLibraryPlayerActive && folderPlayerIndex != null && openFolderId != null) {
             BackHandler {
                 libraryViewModel.closeVideoPlayer()
             }
             VerticalVideoFeed(
+                feedKey = "library:$openFolderId",
                 videos = folderContents.videos,
                 favoriteUris = favoriteUris,
                 playerManager = container.playerManager,
@@ -239,6 +249,7 @@ fun FrameRoot(
                 initialIndex = folderPlayerIndex,
                 showBackButton = true,
                 onBack = { libraryViewModel.closeVideoPlayer() },
+                onPageSettled = { index, _ -> libraryViewModel.openVideoPlayer(index) },
                 onToggleMute = mainViewModel::toggleMute,
                 onToggleFavorite = mainViewModel::toggleFavorite,
                 onLoadMore = libraryViewModel::loadMoreFolderVideos,
@@ -248,12 +259,12 @@ fun FrameRoot(
         }
 
         // Full-screen isolated vertical player for Favorites
-        val favStartIndex = favoritesPlayerIndex
-        if (currentTab == AppTab.FAVORITES && favStartIndex != null && favoriteVideos.isNotEmpty()) {
+        if (isFavoritesPlayerActive && favStartIndex != null) {
             BackHandler {
                 favoritesViewModel.closePlayer()
             }
             VerticalVideoFeed(
+                feedKey = "favorites",
                 videos = favoriteVideos,
                 favoriteUris = favoriteUris,
                 playerManager = container.playerManager,
@@ -267,6 +278,7 @@ fun FrameRoot(
                 initialIndex = favStartIndex,
                 showBackButton = true,
                 onBack = { favoritesViewModel.closePlayer() },
+                onPageSettled = { index, _ -> favoritesViewModel.openPlayer(index) },
                 onToggleMute = mainViewModel::toggleMute,
                 onToggleFavorite = mainViewModel::toggleFavorite,
                 onFileUnavailable = mainViewModel::markVideoUnavailable,

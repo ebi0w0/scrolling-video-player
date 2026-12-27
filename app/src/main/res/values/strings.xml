@@ -87,4 +87,9 @@
     <string name="settings_thumbs_cleared">Thumbnail cache cleared</string>
     <string name="settings_permission_partial">Selected videos only</string>
     <string name="settings_permission_grant_more">Manage access</string>
+
+    <!-- Screenshot -->
+    <string name="cd_screenshot">Save screenshot</string>
+    <string name="screenshot_saved">Screenshot saved</string>
+    <string name="screenshot_failed">Could not save screenshot</string>
 </resources>

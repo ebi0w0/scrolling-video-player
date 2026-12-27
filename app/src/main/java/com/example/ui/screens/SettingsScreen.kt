@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
@@ -75,7 +77,8 @@ fun SettingsScreen(
     val totalMediaBytes by viewModel.totalMediaBytes.collectAsStateWithLifecycle()
     val cacheStats by viewModel.cacheStats.collectAsStateWithLifecycle()
 
-    var dialog by remember { mutableStateOf<ActiveSettingsDialog?>(null) }
+    var dialog by rememberSaveable { mutableStateOf<ActiveSettingsDialog?>(null) }
+    val listState = rememberLazyListState()
 
     val refreshCompleteLabel = stringResource(R.string.settings_refresh_complete)
     val thumbsClearedLabel = stringResource(R.string.settings_thumbs_cleared)
@@ -116,6 +119,7 @@ fun SettingsScreen(
         HorizontalDivider(thickness = 0.5.dp, color = HairlineDivider)
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)

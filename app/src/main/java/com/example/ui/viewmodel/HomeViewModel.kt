@@ -16,6 +16,8 @@ data class HomeUiState(
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = true,
     val currentSortOrder: VideoSortOrder = VideoSortOrder.NEWEST,
+    val lastPlayedIndex: Int = 0,
+    val lastPlayedUri: String? = null,
 )
 
 class HomeViewModel(
@@ -33,12 +35,23 @@ class HomeViewModel(
         if (sortOrder == lastSortOrder && syncVersion == lastSyncVersion && !_uiState.value.isLoadingInitial) {
             return
         }
+        val previousUri = _uiState.value.lastPlayedUri
         lastSortOrder = sortOrder
         lastSyncVersion = syncVersion
-        reload(sortOrder)
+        reload(sortOrder, previousUri)
     }
 
-    private fun reload(sortOrder: VideoSortOrder) {
+    fun updateLastPlayed(realIndex: Int, uri: String) {
+        val current = _uiState.value
+        if (current.lastPlayedIndex != realIndex || current.lastPlayedUri != uri) {
+            _uiState.value = current.copy(
+                lastPlayedIndex = realIndex,
+                lastPlayedUri = uri,
+            )
+        }
+    }
+
+    private fun reload(sortOrder: VideoSortOrder, previousUri: String?) {
         viewModelScope.launch {
             loadedOffset = 0
             val firstPage = repository.getVideosPage(
@@ -47,12 +60,19 @@ class HomeViewModel(
                 offset = 0,
             )
             loadedOffset = firstPage.size
+            val restoredIndex = if (previousUri != null) {
+                firstPage.indexOfFirst { it.uri == previousUri }.takeIf { it >= 0 } ?: 0
+            } else {
+                0
+            }
             _uiState.value = HomeUiState(
                 videos = firstPage,
                 isLoadingInitial = false,
                 isLoadingMore = false,
                 hasMore = firstPage.size == PAGE_SIZE,
                 currentSortOrder = sortOrder,
+                lastPlayedIndex = restoredIndex,
+                lastPlayedUri = firstPage.getOrNull(restoredIndex)?.uri,
             )
         }
     }
