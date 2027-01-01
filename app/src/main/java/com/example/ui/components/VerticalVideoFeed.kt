@@ -17,16 +17,20 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,7 +46,6 @@ import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,9 +60,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -67,6 +70,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -84,7 +89,6 @@ import com.example.data.prefs.VideoScalingMode
 import com.example.player.SharedPlayerManager
 import com.example.ui.theme.PrimaryWhite
 import com.example.ui.theme.PureBlack
-import com.example.ui.theme.ScrimBlack
 import com.example.ui.theme.SecondaryGray
 import com.example.util.VideoScreenshotHelper
 import kotlinx.coroutines.delay
@@ -146,7 +150,7 @@ fun VerticalVideoFeed(
     var isPinching by remember { mutableStateOf(false) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
-    // Keep a reference to the active PlayerView for zero-latency frame screenshots
+    // Keep a reference to the single reusable PlayerView for zero-latency frame screenshots
     var activePlayerView by remember { mutableStateOf<PlayerView?>(null) }
 
     // Screenshot feedback state
@@ -157,7 +161,7 @@ fun VerticalVideoFeed(
     val screenshotSavedMsg = stringResource(R.string.screenshot_saved)
     val screenshotFailedMsg = stringResource(R.string.screenshot_failed)
 
-    // Overlay feedback states (brief, subtle, monochrome)
+    // Overlay feedback states
     var heartBurstTrigger by remember { mutableIntStateOf(0) }
     var heartBurstIsAdding by remember { mutableStateOf(true) }
     var showHeartBurst by remember { mutableStateOf(false) }
@@ -166,7 +170,6 @@ fun VerticalVideoFeed(
     var lastFlashPlaying by remember { mutableStateOf(true) }
     var showPlayPauseFlash by remember { mutableStateOf(false) }
 
-    // Track whether this mount should restore the feed's saved play/pause intent
     var shouldRestoreFeedIntent by remember(feedKey) { mutableStateOf(true) }
 
     LaunchedEffect(heartBurstTrigger) {
@@ -208,7 +211,6 @@ fun VerticalVideoFeed(
         }
     }
 
-    // Pause and save exact position on background or tab switch (never pause another active feed)
     DisposableEffect(lifecycleOwner, feedKey, isVisible) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -230,12 +232,9 @@ fun VerticalVideoFeed(
         }
     }
 
-    // Immediately pause & snapshot when user starts scrolling so no stale frame lingers
     LaunchedEffect(pagerState.isScrollInProgress, feedKey) {
         if (pagerState.isScrollInProgress) {
             playerManager.onScrollStarted(feedKey)
-            activePlayerView = null
-            // Reset zoom if page starts changing
             if (zoomScale.value != 1f || zoomOffset.value != Offset.Zero) {
                 zoomScale.snapTo(1f)
                 zoomOffset.snapTo(Offset.Zero)
@@ -246,7 +245,6 @@ fun VerticalVideoFeed(
     val currentRealIndex = (pagerState.currentPage % videos.size + videos.size) % videos.size
     val currentVideo = videos.getOrNull(currentRealIndex)
 
-    // Activate only the currently visible settled video on the single shared ExoPlayer
     LaunchedEffect(currentVideo?.uri, currentRealIndex, isVisible, autoplay, pagerState.isScrollInProgress, feedKey) {
         if (!isVisible) {
             playerManager.pauseIfActiveFeed(feedKey)
@@ -266,7 +264,6 @@ fun VerticalVideoFeed(
         }
     }
 
-    // Silently warm adjacent thumbnails in memory cache so swiping never flashes a stale/blank frame
     LaunchedEffect(currentRealIndex, videos.size) {
         if (currentRealIndex >= videos.size - 5) {
             onLoadMore()
@@ -294,12 +291,66 @@ fun VerticalVideoFeed(
         label = "controls_alpha",
     )
 
+    val currentIsLoaded = currentVideo != null &&
+        playbackState.activeFeedKey == feedKey &&
+        playbackState.activeUri == currentVideo.uri
+    val currentHasFrame = currentIsLoaded && playbackState.hasRenderedFirstFrame
+    val currentHasError = currentIsLoaded && playbackState.errorUri == currentVideo.uri
+    val showVideoSurface = isVisible &&
+        !pagerState.isScrollInProgress &&
+        currentHasFrame &&
+        !currentHasError
+
+    // Floating dock occupies ~82dp above nav bar on Home tab; clear it cleanly
+    val bottomControlsPadding = if (applyBottomNavInset) 12.dp else 86.dp
+
+    val displayTitle = remember(currentVideo?.displayName) {
+        cleanVideoTitle(currentVideo?.displayName.orEmpty())
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(PureBlack)
             .onSizeChanged { containerSize = it },
     ) {
+        // Single reusable PlayerView kept alive across all swipes to avoid TextureView/View churn.
+        // Hidden until the newly settled video renders its first frame so stale frames never show.
+        AndroidView(
+            factory = { ctx ->
+                (LayoutInflater.from(ctx)
+                    .inflate(R.layout.player_view_texture, null, false) as PlayerView)
+                    .apply {
+                        this.resizeMode = resizeMode
+                        this.player = playerManager.getOrCreatePlayer()
+                        activePlayerView = this
+                    }
+            },
+            update = { view ->
+                view.resizeMode = resizeMode
+                val shared = playerManager.getOrCreatePlayer()
+                if (view.player !== shared) {
+                    view.player = shared
+                }
+                activePlayerView = view
+            },
+            onRelease = { view ->
+                if (activePlayerView === view) {
+                    activePlayerView = null
+                }
+                view.player = null
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = if (showVideoSurface) 1f else 0f
+                    scaleX = zoomScale.value
+                    scaleY = zoomScale.value
+                    translationX = zoomOffset.value.x
+                    translationY = zoomOffset.value.y
+                },
+        )
+
         VerticalPager(
             state = pagerState,
             userScrollEnabled = !isPinching,
@@ -311,8 +362,6 @@ fun VerticalVideoFeed(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
-                    // Intercept ONLY when 2+ fingers are pressed (pinch-to-zoom);
-                    // single-finger scrolling and taps pass straight through untouched.
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         var zooming = false
@@ -371,6 +420,7 @@ fun VerticalVideoFeed(
             val hasError = isThisLoaded && playbackState.errorUri == video.uri
             val isUserPaused = isThisLoaded && !playbackState.playWhenReady
             val isFavorited = video.uri in favoriteUris
+            val revealUnderlyingVideo = isActivePage && showVideoSurface && hasFrame && !hasError
 
             val currentActive by rememberUpdatedState(isActivePage)
             val currentHasError by rememberUpdatedState(hasError)
@@ -380,7 +430,7 @@ fun VerticalVideoFeed(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(PureBlack)
+                    .background(if (revealUnderlyingVideo) Color.Transparent else PureBlack)
                     .pointerInput(video.uri) {
                         detectTapGestures(
                             onTap = {
@@ -399,106 +449,76 @@ fun VerticalVideoFeed(
                         )
                     },
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (isActivePage) {
-                                Modifier.graphicsLayer {
-                                    scaleX = zoomScale.value
-                                    scaleY = zoomScale.value
-                                    translationX = zoomOffset.value.x
-                                    translationY = zoomOffset.value.y
-                                }
-                            } else {
-                                Modifier
-                            },
-                        ),
-                ) {
-                    // Own thumbnail stays underneath strictly until THIS video renders its first frame
-                    if (!hasFrame && !hasError) {
-                        VideoThumbnail(
-                            uri = video.uri,
-                            thumbnailLoader = thumbnailLoader,
-                            contentScale = thumbScale,
-                            targetWidth = 540,
-                            targetHeight = 960,
-                            showPlaceholderIcon = false,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    // Attach single shared PlayerView ONLY when THIS video is actively loaded & settled
-                    if (isActivePage && isVisible && isThisLoaded && !hasError) {
-                        AndroidView(
-                            factory = { ctx ->
-                                (LayoutInflater.from(ctx)
-                                    .inflate(R.layout.player_view_texture, null, false) as PlayerView)
-                                    .apply {
-                                        this.resizeMode = resizeMode
-                                        this.player = playerManager.getOrCreatePlayer()
-                                        activePlayerView = this
+                if (!revealUnderlyingVideo && !hasError) {
+                    VideoThumbnail(
+                        uri = video.uri,
+                        thumbnailLoader = thumbnailLoader,
+                        contentScale = thumbScale,
+                        targetWidth = 540,
+                        targetHeight = 960,
+                        showPlaceholderIcon = false,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (isActivePage) {
+                                    Modifier.graphicsLayer {
+                                        scaleX = zoomScale.value
+                                        scaleY = zoomScale.value
+                                        translationX = zoomOffset.value.x
+                                        translationY = zoomOffset.value.y
                                     }
-                            },
-                            update = { view ->
-                                view.resizeMode = resizeMode
-                                val shared = playerManager.getOrCreatePlayer()
-                                if (view.player !== shared) {
-                                    view.player = shared
-                                }
-                                activePlayerView = view
-                            },
-                            onRelease = { view ->
-                                if (activePlayerView === view) {
-                                    activePlayerView = null
-                                }
-                                view.player = null
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    alpha = if (hasFrame) 1f else 0f
+                                } else {
+                                    Modifier
                                 },
-                        )
-                    }
+                            ),
+                    )
                 }
 
-                // Graceful error state for deleted, corrupted, or unsupported video files
+                // Glass error card for corrupted/missing/unsupported files
                 if (hasError) {
-                    Column(
+                    LiquidGlassSurface(
                         modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        shape = RoundedCornerShape(22.dp),
+                        overVideo = true,
+                        enableBlur = false,
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.BrokenImage,
-                            contentDescription = null,
-                            tint = SecondaryGray,
-                            modifier = Modifier.size(32.dp),
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = stringResource(R.string.video_load_error),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SecondaryGray,
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BrokenImage,
+                                contentDescription = null,
+                                tint = SecondaryGray,
+                                modifier = Modifier.size(30.dp),
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = stringResource(R.string.video_load_error),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PrimaryWhite,
+                            )
+                        }
                     }
                 }
 
-                // Persistent subtle paused indicator only when explicitly paused by the user
+                // Glass paused glyph (translucent dark tint, no blur over video)
                 if (isActivePage && hasFrame && isUserPaused && !showPlayPauseFlash && !hasError) {
-                    Box(
+                    LiquidGlassSurface(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(ScrimBlack),
+                            .size(62.dp),
+                        shape = CircleShape,
+                        overVideo = true,
+                        shadowElevation = 12.dp,
+                        enableBlur = false,
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
                             contentDescription = stringResource(R.string.cd_play),
                             tint = PrimaryWhite,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(32.dp),
                         )
                     }
                 }
@@ -519,30 +539,31 @@ fun VerticalVideoFeed(
             )
         }
 
-        // Brief monochrome play/pause tap confirmation
+        // Brief glass play/pause tap confirmation
         AnimatedVisibility(
             visible = showPlayPauseFlash,
             enter = fadeIn(tween(90)),
             exit = fadeOut(tween(220)),
             modifier = Modifier.align(Alignment.Center),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(ScrimBlack),
+            LiquidGlassSurface(
+                modifier = Modifier.size(62.dp),
+                shape = CircleShape,
+                overVideo = true,
+                shadowElevation = 12.dp,
+                enableBlur = false,
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (lastFlashPlaying) Icons.Filled.PlayArrow else Icons.Filled.Pause,
                     contentDescription = null,
                     tint = PrimaryWhite,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(30.dp),
                 )
             }
         }
 
-        // Subtle temporary heart animation on double-tap favorite toggle
+        // Subtle heart animation on double-tap favorite toggle
         val heartScale by animateFloatAsState(
             targetValue = if (showHeartBurst) 1f else 0.72f,
             animationSpec = spring(
@@ -560,9 +581,9 @@ fun VerticalVideoFeed(
             Icon(
                 imageVector = if (heartBurstIsAdding) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                 contentDescription = null,
-                tint = PrimaryWhite.copy(alpha = 0.92f),
+                tint = PrimaryWhite.copy(alpha = 0.94f),
                 modifier = Modifier
-                    .size(76.dp)
+                    .size(78.dp)
                     .graphicsLayer {
                         scaleX = heartScale
                         scaleY = heartScale
@@ -570,66 +591,59 @@ fun VerticalVideoFeed(
             )
         }
 
-        // Subtle screenshot saved/failed toast pill
+        // Screenshot saved/failed glass toast capsule
         AnimatedVisibility(
             visible = screenshotFeedbackText != null,
             enter = fadeIn(tween(120)),
             exit = fadeOut(tween(240)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .then(
-                    if (applyBottomNavInset) Modifier.navigationBarsPadding() else Modifier,
-                )
-                .padding(bottom = 20.dp),
+                .navigationBarsPadding()
+                .padding(bottom = bottomControlsPadding + 52.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ScrimBlack)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            LiquidGlassSurface(
+                shape = CircleShape,
+                overVideo = true,
+                shadowElevation = 10.dp,
+                enableBlur = false,
             ) {
                 Text(
                     text = screenshotFeedbackText.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = PrimaryWhite,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
         }
 
-        // Optional back button when launched inside Library or Favorites player
+        // Optional top-left floating glass back button (Library/Favorites player)
         if (showBackButton) {
-            IconButton(
+            LiquidGlassIconButton(
                 onClick = onBack,
+                visualSize = 38.dp,
+                overVideo = true,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(start = 6.dp, top = 6.dp)
+                    .padding(start = 10.dp, top = 8.dp)
                     .graphicsLayer { alpha = controlsAlpha }
                     .testTag("player_back_button"),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(ScrimBlack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = PrimaryWhite,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = stringResource(R.string.cd_back),
+                    tint = PrimaryWhite,
+                    modifier = Modifier.size(19.dp),
+                )
             }
         }
 
-        // Small screenshot button on the top right
-        IconButton(
+        // Top-right small floating glass screenshot button (dark tint, no blur over video)
+        LiquidGlassIconButton(
             onClick = {
-                val video = currentVideo ?: return@IconButton
-                if (isSavingScreenshot) return@IconButton
+                val video = currentVideo ?: return@LiquidGlassIconButton
+                if (isSavingScreenshot) return@LiquidGlassIconButton
                 isSavingScreenshot = true
                 scope.launch {
                     val saved = VideoScreenshotHelper.captureAndSave(
@@ -643,49 +657,73 @@ fun VerticalVideoFeed(
                     isSavingScreenshot = false
                 }
             },
+            visualSize = 38.dp,
             enabled = !isSavingScreenshot,
+            overVideo = true,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .displayCutoutPadding()
-                .padding(end = 10.dp, top = 6.dp)
+                .padding(end = 10.dp, top = 8.dp)
                 .graphicsLayer { alpha = controlsAlpha }
                 .testTag("player_screenshot_button"),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(ScrimBlack),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.PhotoCamera,
-                    contentDescription = stringResource(R.string.cd_screenshot),
-                    tint = PrimaryWhite,
-                    modifier = Modifier.size(17.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.Outlined.PhotoCamera,
+                contentDescription = stringResource(R.string.cd_screenshot),
+                tint = PrimaryWhite,
+                modifier = Modifier.size(18.dp),
+            )
         }
 
-        // Small mute/unmute button in bottom-right corner above navigation bar
-        IconButton(
-            onClick = onToggleMute,
+        // Bottom bar of subtle floating glass title capsule + mute/unmute glass button
+        Row(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .then(
-                    if (applyBottomNavInset) Modifier.navigationBarsPadding() else Modifier,
-                )
-                .padding(end = 10.dp, bottom = 10.dp)
-                .graphicsLayer { alpha = controlsAlpha }
-                .testTag("player_mute_button"),
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 10.dp, bottom = bottomControlsPadding)
+                .graphicsLayer { alpha = controlsAlpha },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(ScrimBlack),
-                contentAlignment = Alignment.Center,
+            if (displayTitle.isNotBlank()) {
+                LiquidGlassSurface(
+                    shape = CircleShape,
+                    overVideo = true,
+                    shadowElevation = 8.dp,
+                    enableBlur = false,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(max = 260.dp)
+                        .padding(end = 10.dp)
+                        .testTag("player_title_capsule"),
+                ) {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.65f),
+                                offset = Offset(0f, 1f),
+                                blurRadius = 3f,
+                            ),
+                        ),
+                        color = PrimaryWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+
+            LiquidGlassIconButton(
+                onClick = onToggleMute,
+                visualSize = 38.dp,
+                overVideo = true,
+                modifier = Modifier.testTag("player_mute_button"),
             ) {
                 Icon(
                     imageVector = if (isMuted) {
@@ -701,5 +739,15 @@ fun VerticalVideoFeed(
                 )
             }
         }
+    }
+}
+
+private fun cleanVideoTitle(displayName: String): String {
+    val trimmed = displayName.trim()
+    val dot = trimmed.lastIndexOf('.')
+    return if (dot > 0 && trimmed.length - dot <= 5) {
+        trimmed.substring(0, dot)
+    } else {
+        trimmed
     }
 }

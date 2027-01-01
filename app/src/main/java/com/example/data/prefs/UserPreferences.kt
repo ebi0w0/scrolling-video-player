@@ -41,7 +41,7 @@ data class UserSettings(
     val rememberMute: Boolean = true,
     val isMuted: Boolean = false,
     val sortOrder: VideoSortOrder = VideoSortOrder.NEWEST,
-    val scalingMode: VideoScalingMode = VideoScalingMode.FIT,
+    val scalingMode: VideoScalingMode = VideoScalingMode.FILL,
     val lastIndexedMs: Long = 0L,
 )
 
@@ -71,7 +71,7 @@ class UserPreferences(private val context: Context) {
             } ?: VideoSortOrder.NEWEST,
             scalingMode = prefs[Keys.SCALING_MODE]?.let {
                 runCatching { VideoScalingMode.valueOf(it) }.getOrNull()
-            } ?: VideoScalingMode.FIT,
+            } ?: VideoScalingMode.FILL,
             lastIndexedMs = prefs[Keys.LAST_INDEXED_MS] ?: 0L,
         )
     }

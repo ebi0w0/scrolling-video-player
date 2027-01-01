@@ -44,7 +44,6 @@ class SharedPlayerManager(private val context: Context) {
     private var activeFeedKey: String? = null
     private var currentUri: String? = null
     private var desiredPlayWhenReady: Boolean = false
-    private var pendingSeekPositionMs: Long? = null
 
     // Per-feed saved snapshot (home, library:<folderId>, favorites)
     private val feedSnapshots = HashMap<String, FeedPlaybackSnapshot>()
@@ -66,23 +65,15 @@ class SharedPlayerManager(private val context: Context) {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+            ) {
+                desiredPlayWhenReady = playWhenReady
+            }
             _state.value = _state.value.copy(playWhenReady = playWhenReady)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            val player = exoPlayer
-            if (playbackState == Player.STATE_READY && player != null) {
-                val seekTarget = pendingSeekPositionMs
-                if (seekTarget != null && seekTarget > 0L && player.currentMediaItem?.mediaId == currentUri) {
-                    val safeSeek = if (player.duration != C.TIME_UNSET && player.duration > 0L) {
-                        seekTarget.coerceIn(0L, (player.duration - 150L).coerceAtLeast(0L))
-                    } else {
-                        seekTarget
-                    }
-                    player.seekTo(safeSeek)
-                    pendingSeekPositionMs = null
-                }
-            }
             _state.value = _state.value.copy(
                 isBuffering = playbackState == Player.STATE_BUFFERING,
             )
@@ -107,7 +98,7 @@ class SharedPlayerManager(private val context: Context) {
                 isBuffering = false,
                 errorUri = failedUri,
             )
-            if (failedUri != null) {
+            if (failedUri != null && error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) {
                 onFileError?.invoke(failedUri)
             }
         }
@@ -197,7 +188,6 @@ class SharedPlayerManager(private val context: Context) {
         activeFeedKey = feedKey
         currentUri = uri
         desiredPlayWhenReady = targetPlay
-        pendingSeekPositionMs = if (savedPosition > 0L) savedPosition else null
 
         _state.value = _state.value.copy(
             activeFeedKey = feedKey,
@@ -215,21 +205,17 @@ class SharedPlayerManager(private val context: Context) {
             .build()
 
         runCatching {
-            player.stop()
-            player.clearMediaItems()
             player.setMediaItem(mediaItem, savedPosition.coerceAtLeast(0L))
             player.repeatMode = Player.REPEAT_MODE_ONE
             player.playWhenReady = targetPlay
             player.prepare()
         }.onFailure {
-            pendingSeekPositionMs = null
             _state.value = _state.value.copy(
                 errorUri = uri,
                 isBuffering = false,
                 isPlaying = false,
                 playWhenReady = false,
             )
-            onFileError?.invoke(uri)
         }
     }
 
@@ -302,7 +288,6 @@ class SharedPlayerManager(private val context: Context) {
         activeFeedKey = null
         currentUri = null
         desiredPlayWhenReady = false
-        pendingSeekPositionMs = null
         _state.value = ActivePlaybackState(isMuted = _state.value.isMuted)
     }
 

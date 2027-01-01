@@ -1,26 +1,31 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,34 +33,41 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.prefs.AppTab
 import com.example.data.prefs.UserSettings
 import com.example.data.prefs.VideoScalingMode
 import com.example.data.prefs.VideoSortOrder
+import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.glassPressScale
+import com.example.ui.theme.GlassFillElevated
 import com.example.ui.theme.HairlineDivider
 import com.example.ui.theme.MutedGray
 import com.example.ui.theme.PrimaryWhite
 import com.example.ui.theme.PureBlack
 import com.example.ui.theme.SecondaryGray
-import com.example.ui.theme.SurfaceDark
-import com.example.ui.theme.SurfaceElevated
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.util.Formatters
 import com.example.util.MediaAccessState
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 private enum class ActiveSettingsDialog {
     STARTUP_TAB,
@@ -68,6 +80,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     settings: UserSettings,
     accessState: MediaAccessState,
+    hazeState: HazeState,
     onRequestMoreMedia: () -> Unit,
     onLibraryUpdated: () -> Unit,
     modifier: Modifier = Modifier,
@@ -83,222 +96,231 @@ fun SettingsScreen(
     val refreshCompleteLabel = stringResource(R.string.settings_refresh_complete)
     val thumbsClearedLabel = stringResource(R.string.settings_thumbs_cleared)
 
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockClearance = navBottom + 96.dp
+
     LaunchedEffect(Unit) {
         viewModel.refreshCacheSizes()
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(PureBlack)
-            .statusBarsPadding()
-            .displayCutoutPadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = PrimaryWhite,
-            )
-            if (cacheStats.statusMessage != null) {
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = cacheStats.statusMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryGray,
-                )
-            }
-        }
-
-        HorizontalDivider(thickness = 0.5.dp, color = HairlineDivider)
-
+    Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
+            contentPadding = PaddingValues(
+                start = 14.dp,
+                end = 14.dp,
+                top = 84.dp,
+                bottom = dockClearance,
+            ),
             modifier = Modifier
                 .fillMaxSize()
+                .hazeSource(hazeState)
+                .statusBarsPadding()
+                .displayCutoutPadding()
                 .widthIn(max = 600.dp)
-                .align(Alignment.CenterHorizontally)
+                .align(Alignment.TopCenter)
                 .testTag("settings_list"),
         ) {
             item(key = "sec_playback") {
                 SectionHeader(stringResource(R.string.settings_section_playback))
-            }
-
-            item(key = "startup_tab") {
-                SettingsValueRow(
-                    title = stringResource(R.string.settings_startup_tab),
-                    value = tabLabel(settings.startupTab),
-                    onClick = { dialog = ActiveSettingsDialog.STARTUP_TAB },
-                    testTag = "setting_startup_tab",
-                )
-            }
-
-            item(key = "all_videos") {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_all_videos),
-                    subtitle = stringResource(R.string.settings_all_videos_desc),
-                    checked = settings.allVideosEnabled,
-                    onCheckedChange = viewModel::setAllVideosEnabled,
-                    testTag = "setting_all_videos",
-                )
-            }
-
-            item(key = "autoplay") {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_autoplay),
-                    subtitle = stringResource(R.string.settings_autoplay_desc),
-                    checked = settings.autoplay,
-                    onCheckedChange = viewModel::setAutoplay,
-                    testTag = "setting_autoplay",
-                )
-            }
-
-            item(key = "remember_mute") {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_remember_mute),
-                    subtitle = stringResource(R.string.settings_remember_mute_desc),
-                    checked = settings.rememberMute,
-                    onCheckedChange = viewModel::setRememberMute,
-                    testTag = "setting_remember_mute",
-                )
-            }
-
-            item(key = "scaling_mode") {
-                SettingsValueRow(
-                    title = stringResource(R.string.settings_scaling_mode),
-                    value = scalingLabel(settings.scalingMode),
-                    onClick = { dialog = ActiveSettingsDialog.SCALING_MODE },
-                    testTag = "setting_scaling_mode",
-                )
-            }
-
-            item(key = "sec_library") {
-                SectionDivider()
-                SectionHeader(stringResource(R.string.settings_section_library))
-            }
-
-            item(key = "sort_order") {
-                SettingsValueRow(
-                    title = stringResource(R.string.settings_sort_order),
-                    value = sortLabel(settings.sortOrder),
-                    onClick = { dialog = ActiveSettingsDialog.SORT_ORDER },
-                    testTag = "setting_sort_order",
-                )
-            }
-
-            if (accessState == MediaAccessState.GRANTED_PARTIAL) {
-                item(key = "partial_access") {
-                    SettingsValueRow(
-                        title = stringResource(R.string.settings_permission_partial),
-                        value = stringResource(R.string.settings_permission_grant_more),
-                        onClick = onRequestMoreMedia,
-                        testTag = "setting_manage_access",
-                    )
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    shadowElevation = 14.dp,
+                    enableBlur = false,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        SettingsValueRow(
+                            title = stringResource(R.string.settings_startup_tab),
+                            value = tabLabel(settings.startupTab),
+                            onClick = { dialog = ActiveSettingsDialog.STARTUP_TAB },
+                            testTag = "setting_startup_tab",
+                        )
+                        RowDivider()
+                        SettingsToggleRow(
+                            title = stringResource(R.string.settings_all_videos),
+                            subtitle = stringResource(R.string.settings_all_videos_desc),
+                            checked = settings.allVideosEnabled,
+                            onCheckedChange = viewModel::setAllVideosEnabled,
+                            testTag = "setting_all_videos",
+                        )
+                        RowDivider()
+                        SettingsToggleRow(
+                            title = stringResource(R.string.settings_autoplay),
+                            subtitle = stringResource(R.string.settings_autoplay_desc),
+                            checked = settings.autoplay,
+                            onCheckedChange = viewModel::setAutoplay,
+                            testTag = "setting_autoplay",
+                        )
+                        RowDivider()
+                        SettingsToggleRow(
+                            title = stringResource(R.string.settings_remember_mute),
+                            subtitle = stringResource(R.string.settings_remember_mute_desc),
+                            checked = settings.rememberMute,
+                            onCheckedChange = viewModel::setRememberMute,
+                            testTag = "setting_remember_mute",
+                        )
+                        RowDivider()
+                        SettingsValueRow(
+                            title = stringResource(R.string.settings_scaling_mode),
+                            value = scalingLabel(settings.scalingMode),
+                            onClick = { dialog = ActiveSettingsDialog.SCALING_MODE },
+                            testTag = "setting_scaling_mode",
+                        )
+                    }
                 }
             }
 
-            item(key = "refresh_library") {
-                SettingsActionRow(
-                    title = stringResource(R.string.settings_refresh_library),
-                    subtitle = if (cacheStats.isRefreshing) {
-                        stringResource(R.string.settings_refreshing)
-                    } else {
-                        stringResource(R.string.settings_refresh_library_desc)
-                    },
-                    isLoading = cacheStats.isRefreshing,
-                    onClick = {
-                        viewModel.manualRefresh(
-                            fullReindex = false,
-                            onLibraryUpdated = onLibraryUpdated,
-                            doneMessage = refreshCompleteLabel,
+            item(key = "sec_library") {
+                SectionHeader(stringResource(R.string.settings_section_library))
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    shadowElevation = 14.dp,
+                    enableBlur = false,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        SettingsValueRow(
+                            title = stringResource(R.string.settings_sort_order),
+                            value = sortLabel(settings.sortOrder),
+                            onClick = { dialog = ActiveSettingsDialog.SORT_ORDER },
+                            testTag = "setting_sort_order",
                         )
-                    },
-                    testTag = "setting_refresh_library",
-                )
-            }
-
-            item(key = "full_reindex") {
-                SettingsActionRow(
-                    title = stringResource(R.string.settings_full_reindex),
-                    subtitle = stringResource(R.string.settings_full_reindex_desc),
-                    isLoading = false,
-                    enabled = !cacheStats.isRefreshing,
-                    onClick = {
-                        viewModel.manualRefresh(
-                            fullReindex = true,
-                            onLibraryUpdated = onLibraryUpdated,
-                            doneMessage = refreshCompleteLabel,
+                        if (accessState == MediaAccessState.GRANTED_PARTIAL) {
+                            RowDivider()
+                            SettingsValueRow(
+                                title = stringResource(R.string.settings_permission_partial),
+                                value = stringResource(R.string.settings_permission_grant_more),
+                                onClick = onRequestMoreMedia,
+                                testTag = "setting_manage_access",
+                            )
+                        }
+                        RowDivider()
+                        SettingsActionRow(
+                            title = stringResource(R.string.settings_refresh_library),
+                            subtitle = if (cacheStats.isRefreshing) {
+                                stringResource(R.string.settings_refreshing)
+                            } else {
+                                stringResource(R.string.settings_refresh_library_desc)
+                            },
+                            isLoading = cacheStats.isRefreshing,
+                            onClick = {
+                                viewModel.manualRefresh(
+                                    fullReindex = false,
+                                    onLibraryUpdated = onLibraryUpdated,
+                                    doneMessage = refreshCompleteLabel,
+                                )
+                            },
+                            testTag = "setting_refresh_library",
                         )
-                    },
-                    testTag = "setting_full_reindex",
-                )
+                        RowDivider()
+                        SettingsActionRow(
+                            title = stringResource(R.string.settings_full_reindex),
+                            subtitle = stringResource(R.string.settings_full_reindex_desc),
+                            isLoading = false,
+                            enabled = !cacheStats.isRefreshing,
+                            onClick = {
+                                viewModel.manualRefresh(
+                                    fullReindex = true,
+                                    onLibraryUpdated = onLibraryUpdated,
+                                    doneMessage = refreshCompleteLabel,
+                                )
+                            },
+                            testTag = "setting_full_reindex",
+                        )
+                    }
+                }
             }
 
             item(key = "sec_storage") {
-                SectionDivider()
                 SectionHeader(stringResource(R.string.settings_section_storage))
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    shadowElevation = 14.dp,
+                    enableBlur = false,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        InfoRow(
+                            label = stringResource(R.string.settings_indexed_videos),
+                            value = "$indexedCount · ${Formatters.formatBytes(totalMediaBytes)}",
+                        )
+                        RowDivider()
+                        InfoRow(
+                            label = stringResource(R.string.settings_favorites_count),
+                            value = favoriteCount.toString(),
+                        )
+                        RowDivider()
+                        InfoRow(
+                            label = stringResource(R.string.settings_db_size),
+                            value = Formatters.formatBytes(cacheStats.databaseSizeBytes),
+                        )
+                        RowDivider()
+                        InfoRow(
+                            label = stringResource(R.string.settings_thumb_cache),
+                            value = Formatters.formatBytes(cacheStats.thumbnailCacheBytes),
+                        )
+                        RowDivider()
+                        InfoRow(
+                            label = stringResource(R.string.settings_last_sync),
+                            value = Formatters.formatTimestamp(
+                                settings.lastIndexedMs,
+                                stringResource(R.string.settings_never),
+                            ),
+                        )
+                        RowDivider()
+                        SettingsActionRow(
+                            title = stringResource(R.string.settings_clear_thumbs),
+                            subtitle = null,
+                            isLoading = false,
+                            onClick = { viewModel.clearThumbnailCache(thumbsClearedLabel) },
+                            testTag = "setting_clear_thumbs",
+                        )
+                    }
+                }
             }
+        }
 
-            item(key = "info_videos") {
-                InfoRow(
-                    label = stringResource(R.string.settings_indexed_videos),
-                    value = "$indexedCount · ${Formatters.formatBytes(totalMediaBytes)}",
+        // Single blurred floating glass header
+        LiquidGlassSurface(
+            shape = CircleShape,
+            hazeState = hazeState,
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 600.dp)
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .heightIn(min = 54.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_title),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = PrimaryWhite,
                 )
-            }
-
-            item(key = "info_favorites") {
-                InfoRow(
-                    label = stringResource(R.string.settings_favorites_count),
-                    value = favoriteCount.toString(),
-                )
-            }
-
-            item(key = "info_db") {
-                InfoRow(
-                    label = stringResource(R.string.settings_db_size),
-                    value = Formatters.formatBytes(cacheStats.databaseSizeBytes),
-                )
-            }
-
-            item(key = "info_thumbs") {
-                InfoRow(
-                    label = stringResource(R.string.settings_thumb_cache),
-                    value = Formatters.formatBytes(cacheStats.thumbnailCacheBytes),
-                )
-            }
-
-            item(key = "info_last_sync") {
-                InfoRow(
-                    label = stringResource(R.string.settings_last_sync),
-                    value = Formatters.formatTimestamp(
-                        settings.lastIndexedMs,
-                        stringResource(R.string.settings_never),
-                    ),
-                )
-            }
-
-            item(key = "clear_thumbs") {
-                SettingsActionRow(
-                    title = stringResource(R.string.settings_clear_thumbs),
-                    subtitle = null,
-                    isLoading = false,
-                    onClick = { viewModel.clearThumbnailCache(thumbsClearedLabel) },
-                    testTag = "setting_clear_thumbs",
-                )
-                Spacer(modifier = Modifier.height(24.dp))
+                if (cacheStats.statusMessage != null) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = cacheStats.statusMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SecondaryGray,
+                    )
+                }
             }
         }
     }
 
     when (dialog) {
         ActiveSettingsDialog.STARTUP_TAB -> {
-            SingleChoiceDialog(
+            SingleChoiceGlassDialog(
                 title = stringResource(R.string.settings_startup_tab),
                 options = AppTab.entries,
                 selected = settings.startupTab,
@@ -311,7 +333,7 @@ fun SettingsScreen(
             )
         }
         ActiveSettingsDialog.SORT_ORDER -> {
-            SingleChoiceDialog(
+            SingleChoiceGlassDialog(
                 title = stringResource(R.string.settings_sort_order),
                 options = VideoSortOrder.entries,
                 selected = settings.sortOrder,
@@ -324,7 +346,7 @@ fun SettingsScreen(
             )
         }
         ActiveSettingsDialog.SCALING_MODE -> {
-            SingleChoiceDialog(
+            SingleChoiceGlassDialog(
                 title = stringResource(R.string.settings_scaling_mode),
                 options = VideoScalingMode.entries,
                 selected = settings.scalingMode,
@@ -345,17 +367,17 @@ private fun SectionHeader(title: String) {
     Text(
         text = title.uppercase(),
         style = MaterialTheme.typography.labelMedium,
-        color = MutedGray,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+        color = SecondaryGray.copy(alpha = 0.78f),
+        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 8.dp),
     )
 }
 
 @Composable
-private fun SectionDivider() {
+private fun RowDivider() {
     HorizontalDivider(
         thickness = 0.5.dp,
         color = HairlineDivider,
-        modifier = Modifier.padding(top = 8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp),
     )
 }
 
@@ -367,11 +389,15 @@ private fun SettingsToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clickable { onCheckedChange(!checked) }
+            .heightIn(min = 58.dp)
+            .glassPressScale(interaction, pressedScale = 0.985f)
+            .clickable(interactionSource = interaction, indication = null) {
+                onCheckedChange(!checked)
+            }
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -394,10 +420,10 @@ private fun SettingsToggleRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = PureBlack,
-                checkedTrackColor = PrimaryWhite,
+                checkedTrackColor = PrimaryWhite.copy(alpha = 0.90f),
                 uncheckedThumbColor = SecondaryGray,
-                uncheckedTrackColor = SurfaceElevated,
-                uncheckedBorderColor = MutedGray,
+                uncheckedTrackColor = GlassFillElevated,
+                uncheckedBorderColor = Color.White.copy(alpha = 0.20f),
             ),
         )
     }
@@ -410,11 +436,13 @@ private fun SettingsValueRow(
     onClick: () -> Unit,
     testTag: String,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clickable(onClick = onClick)
+            .heightIn(min = 54.dp)
+            .glassPressScale(interaction, pressedScale = 0.985f)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -442,12 +470,19 @@ private fun SettingsActionRow(
     onClick: () -> Unit,
     testTag: String,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clickable(enabled = enabled && !isLoading, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .heightIn(min = 54.dp)
+            .glassPressScale(interaction, pressedScale = 0.985f)
+            .clickable(
+                enabled = enabled && !isLoading,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 11.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -468,7 +503,7 @@ private fun SettingsActionRow(
         }
         if (isLoading) {
             CircularProgressIndicator(
-                color = SecondaryGray,
+                color = PrimaryWhite,
                 strokeWidth = 1.5.dp,
                 modifier = Modifier.size(18.dp),
             )
@@ -481,7 +516,7 @@ private fun InfoRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -499,7 +534,7 @@ private fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun <T> SingleChoiceDialog(
+private fun <T> SingleChoiceGlassDialog(
     title: String,
     options: List<T>,
     selected: T,
@@ -507,32 +542,49 @@ private fun <T> SingleChoiceDialog(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
-        titleContentColor = PrimaryWhite,
-        textContentColor = SecondaryGray,
-        title = {
-            Text(text = title, style = MaterialTheme.typography.titleMedium)
-        },
-        text = {
-            Column {
+    Dialog(onDismissRequest = onDismiss) {
+        LiquidGlassSurface(
+            shape = RoundedCornerShape(24.dp),
+            shadowElevation = 24.dp,
+            fillAlpha = 0.12f,
+            enableBlur = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 340.dp),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = PrimaryWhite,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                Spacer(modifier = Modifier.height(14.dp))
                 options.forEach { option ->
+                    val interaction = remember { MutableInteractionSource() }
+                    val isSelected = option == selected
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clickable { onSelect(option) }
-                            .padding(horizontal = 4.dp),
+                            .glassPressScale(interaction, pressedScale = 0.96f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                            ) { onSelect(option) }
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = labelOf(option),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (option == selected) PrimaryWhite else SecondaryGray,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                            ),
+                            color = if (isSelected) PrimaryWhite else SecondaryGray,
                             modifier = Modifier.weight(1f),
                         )
-                        if (option == selected) {
+                        if (isSelected) {
                             Icon(
                                 imageVector = Icons.Outlined.Check,
                                 contentDescription = null,
@@ -542,14 +594,31 @@ private fun <T> SingleChoiceDialog(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                val closeInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .heightIn(min = 44.dp)
+                        .glassPressScale(closeInteraction, pressedScale = 0.94f)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = closeInteraction,
+                            indication = null,
+                            onClick = onDismiss,
+                        )
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.cd_back),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SecondaryGray,
+                    )
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cd_back), color = SecondaryGray)
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable

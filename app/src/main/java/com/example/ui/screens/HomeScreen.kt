@@ -49,9 +49,7 @@ fun HomeScreen(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(PureBlack),
+        modifier = modifier.fillMaxSize(),
     ) {
         when {
             !settings.allVideosEnabled -> {
